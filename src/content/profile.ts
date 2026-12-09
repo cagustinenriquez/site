@@ -108,7 +108,8 @@ export interface Project {
   snapStore?: string // Snap Store name: adds a Snap Store button (used instead of a raw .snap file)
 }
 
-// Side projects m0tz can talk about, also listed on the Apps page (newest first).
+// Fallback list of side projects. The Apps page and m0tz's chat read the live list from
+// the API (managed at /admin/apps) and only use this when the API can't be reached.
 // Keep each summary to what the project actually does.
 export const projects: readonly Project[] = [
   {

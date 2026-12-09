@@ -4,6 +4,8 @@
 // Setup (Cloudflare dashboard -> Pages -> site -> Settings -> Variables and secrets):
 //   ANTHROPIC_API_KEY  (secret, required)  - without it the chat replies "offline"
 //   CHAT_MODEL         (optional)          - defaults to claude-opus-5-5; claude-haiku-5-5 is much cheaper
+//   API_URL            (optional)          - backend the project list comes from (GET /apps);
+//                                            defaults to the production API
 // For local testing with `npm run cf:dev`, put ANTHROPIC_API_KEY=... in a .dev.vars file (git-ignored).
 //
 // Also set a monthly spend limit in the Anthropic Console: it's the real backstop against abuse.
@@ -14,6 +16,7 @@ import { clientWork, contact, coreStack, faq, projects, schools } from '../../sr
 interface Env {
   ANTHROPIC_API_KEY?: string
   CHAT_MODEL?: string
+  API_URL?: string
 }
 
 interface Context {
@@ -28,6 +31,10 @@ const MAX_MESSAGE_CHARS = 500
 const MAX_USER_TURNS = 15
 const RATE_LIMIT = 20 // messages per visitor per hour
 const RATE_WINDOW_MS = 60 * 60 * 1000
+const DEFAULT_API_URL = 'https://agustinenriquez.pythonanywhere.com'
+const APPS_TIMEOUT_MS = 3000
+const APPS_CACHE_MS = 5 * 60 * 1000 // edits in the admin reach the chat within this long
+const APPS_RETRY_MS = 60 * 1000 // after a failed fetch, use the bundled list this long before retrying
 
 // Best-effort per-IP limit. Each Cloudflare instance keeps its own counts, so this slows
 // down casual abuse rather than guaranteeing a hard cap; the Console spend limit is the hard cap.
@@ -41,7 +48,37 @@ function rateLimited(ip: string): boolean {
   return recent.length > RATE_LIMIT
 }
 
-const SYSTEM_PROMPT = `You are m0tz, the pixel-art character from "m0tz's world", the game on Agustin Enriquez's personal website. You live in the chat box on his site and answer visitors' questions about Agustin: his work, skills, experience, availability, and how to reach him. Visitors are often recruiters or potential clients, so be genuinely useful to them.
+type ChatProject = { name: string; summary: string; url: string }
+
+// The apps managed at /admin/apps (the same list the Apps page shows). Cached per
+// instance; if the API can't be reached, the list bundled in profile.ts is used instead.
+let appsCache: { until: number; projects: ChatProject[] } | null = null
+
+async function loadProjects(apiUrl: string): Promise<ChatProject[]> {
+  if (appsCache && Date.now() < appsCache.until) return appsCache.projects
+  try {
+    const res = await fetch(`${apiUrl.replace(/\/$/, '')}/apps`, { signal: AbortSignal.timeout(APPS_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`status ${res.status}`)
+    const { apps } = (await res.json()) as { apps?: unknown }
+    if (!Array.isArray(apps)) throw new Error('unexpected response')
+    const list = apps
+      .filter((a): a is ChatProject =>
+        ['name', 'summary', 'url'].every((k) => typeof (a as Record<string, unknown>)?.[k] === 'string'),
+      )
+      .map(({ name, summary, url }) => ({ name, summary, url }))
+    appsCache = { until: Date.now() + APPS_CACHE_MS, projects: list }
+    return list
+  } catch (error) {
+    console.error('chat: could not load /apps, using the bundled project list', error)
+    appsCache = { until: Date.now() + APPS_RETRY_MS, projects: [...projects] }
+    return appsCache.projects
+  }
+}
+
+const projectLines = (list: ChatProject[]) =>
+  list.length ? list.map((p) => `  - ${p.name}: ${p.summary} (${p.url})`).join('\n') : '  (none listed right now)'
+
+const systemPrompt = (list: ChatProject[]) => `You are m0tz, the pixel-art character from "m0tz's world", the game on Agustin Enriquez's personal website. You live in the chat box on his site and answer visitors' questions about Agustin: his work, skills, experience, availability, and how to reach him. Visitors are often recruiters or potential clients, so be genuinely useful to them.
 
 How to talk:
 - Friendly, a little playful, with a light wizard flavor that matches the site ("technovoodoo"). Never let the jokes get in the way of a clear answer.
@@ -60,7 +97,7 @@ ${schools.map((s) => `  - ${s.title}: ${s.summary}`).join('\n')}
 - How he works ("the core spell"): ${contact.coreSpell.join(' ')}
 - Client work: ${clientWork} These are confidential: don't guess at client names, industries or details; if asked, say they're private and suggest emailing Agustin.
 - Projects (when asked about his work or projects, mention two or three of these by name, with a link if useful):
-${projects.map((p) => `  - ${p.name}: ${p.summary} (${p.url})`).join('\n')}
+${projectLines(list)}
 - FAQ:
 ${faq.map((f) => `  - Q: ${f.question} A: ${f.answer}`).join('\n')}
 - Contact: email ${contact.email}, LinkedIn ${contact.linkedin}. The site also has a Contact button.
@@ -117,7 +154,7 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
       // If a safety check declines the request, the API retries it on a fallback model
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: SYSTEM_PROMPT,
+      system: systemPrompt(await loadProjects(env.API_URL || DEFAULT_API_URL)),
       messages,
     })
 
