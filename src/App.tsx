@@ -22,6 +22,7 @@ import InterviewerList from './pages/InterviewerList'
 import InterviewerProfile from './pages/InterviewerProfile'
 import InterviewerAdmin from './pages/InterviewerAdmin'
 import Apps from './pages/Apps'
+import AppAdmin from './pages/AppAdmin'
 import { Navbar } from './components/Navbar'
 import { CyberCity } from './components/CyberCity'
 import { M0tz } from './components/M0tz'
@@ -165,6 +166,14 @@ function AppRoutes({ onContactClick }: { onContactClick: () => void }) {
       <Route path="/blog" element={<BlogList />} />
       <Route path="/blog/login" element={<Login />} />
       <Route path="/admin" element={<AdminDashboard />} />
+      <Route
+        path="/admin/apps"
+        element={
+          <ProtectedRoute>
+            <AppAdmin />
+          </ProtectedRoute>
+        }
+      />
       <Route path="/blog/create" element={<BlogEditor />} />
       <Route path="/blog/:slug/edit" element={<BlogEditor />} />
       <Route path="/blog/:slug" element={<BlogPost />} />
