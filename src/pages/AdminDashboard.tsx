@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { Trash2, Edit2, Plus, FileText, BookOpen, Users, Code2 } from 'lucide-react'
+import { Trash2, Edit2, Plus, FileText, BookOpen, Users, Code2, LayoutGrid } from 'lucide-react'
 import { CyberCity } from '@/components/CyberCity'
 import './blog.css'
 import './admin.css'
@@ -34,6 +34,13 @@ export function AdminDashboard() {
     queryKey: ['admin-interviewer-total'],
     queryFn: () => api.getInterviewers(1, 1),
     enabled: api.isAuthenticated(),
+    retry: false,
+  })
+
+  // Public endpoint, so no login needed for the count
+  const { data: appData } = useQuery({
+    queryKey: ['apps'],
+    queryFn: () => api.getApps(),
     retry: false,
   })
 
@@ -90,6 +97,10 @@ export function AdminDashboard() {
               <Plus size={18} />
               Add Interviewer
             </Link>
+            <Link to="/admin/apps?new=1" className="blog-btn blog-btn-primary">
+              <Plus size={18} />
+              Add App
+            </Link>
           </div>
         </header>
 
@@ -119,6 +130,15 @@ export function AdminDashboard() {
             <div>
               <p className="admin-stat-label">Total interviewers</p>
               <p className="admin-stat-value">{interviewerData ? interviewerData.total : '–'}</p>
+            </div>
+          </Link>
+          <Link to="/admin/apps" className="blog-glass admin-panel admin-stat is-link">
+            <div className="admin-stat-icon" aria-hidden="true">
+              <LayoutGrid size={24} />
+            </div>
+            <div>
+              <p className="admin-stat-label">Total apps</p>
+              <p className="admin-stat-value">{appData ? appData.total : '–'}</p>
             </div>
           </Link>
         </div>

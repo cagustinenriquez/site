@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Code, Download, Laptop, Monitor, Package } from 'lucide-react'
 import { CyberCity } from '@/components/CyberCity'
 import { projects, type Project } from '@/content/profile'
+import { api, type AppItem } from '@/lib/api'
 import { getInstallers, snapStoreInstaller, type Platform } from '@/lib/releases'
 import { useReveal, stagger } from '@/lib/useReveal'
 import './blog.css'
@@ -43,9 +44,31 @@ function AppDownloads({ app }: { app: Project }) {
   )
 }
 
-// Apps Agustin has built. Same list m0tz's chat uses (src/content/profile.ts), newest first.
+function toProject(app: AppItem): Project {
+  return {
+    name: app.name,
+    summary: app.summary,
+    url: app.url,
+    icon: app.icon || undefined,
+    tags: app.tags,
+    download: app.download || undefined,
+    releases: app.releases || undefined,
+    snapStore: app.snap_store || undefined,
+  }
+}
+
+// Apps Agustin has built, managed from /admin/apps. If the API can't be reached, the
+// list bundled with the site (src/content/profile.ts, also used by m0tz's chat) shows instead.
 export function Apps() {
-  useReveal()
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['apps'],
+    queryFn: () => api.getApps(),
+    retry: 1,
+  })
+  const apps = isError ? projects : (data?.apps.map(toProject) ?? [])
+
+  // Re-run once the list arrives, so the new cards get revealed
+  useReveal([data, isError])
 
   return (
     <>
@@ -56,8 +79,14 @@ export function Apps() {
           <h1 className="blog-title">Apps</h1>
         </header>
 
+        {isLoading && (
+          <div className="blog-loading">
+            Loading apps<span className="m0tz-dots" aria-hidden="true" />
+          </div>
+        )}
+
         <div className="blog-grid">
-          {projects.map((app, i) => (
+          {apps.map((app, i) => (
             <article key={app.name} className="blog-card blog-glass app-card reveal" style={stagger(Math.min(i, 4))}>
               <div className="app-card-head">
                 {app.icon && <img className="app-icon" src={app.icon} alt="" width={48} height={48} />}

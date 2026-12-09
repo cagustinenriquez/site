@@ -130,6 +130,41 @@ interface CreateInterviewerPayload {
 
 type UpdateInterviewerPayload = Partial<CreateInterviewerPayload>
 
+// An app on the Apps page (named AppItem so it doesn't clash with React's App)
+interface AppItem {
+  id: number | string
+  name: string
+  summary: string
+  url: string
+  icon?: string | null
+  tags: string[]
+  download?: string | null
+  releases?: string | null
+  snap_store?: string | null
+  position: number
+  created_at?: string
+  updated_at?: string
+}
+
+interface AppsResponse {
+  apps: AppItem[]
+  total: number
+}
+
+interface CreateAppPayload {
+  name: string
+  summary: string
+  url: string
+  icon?: string
+  tags?: string[]
+  download?: string
+  releases?: string
+  snap_store?: string
+  position?: number
+}
+
+type UpdateAppPayload = Partial<CreateAppPayload>
+
 interface InterviewerComment {
   id: string
   interviewer_id: string
@@ -405,6 +440,29 @@ class ApiClient {
       method: 'DELETE',
     })
   }
+  async getApps(): Promise<AppsResponse> {
+    return this.request('/apps')
+  }
+
+  async createApp(app: CreateAppPayload): Promise<AppItem> {
+    return this.request('/apps', {
+      method: 'POST',
+      body: JSON.stringify(app),
+    })
+  }
+
+  async updateApp(id: number | string, app: UpdateAppPayload): Promise<AppItem> {
+    return this.request(`/apps/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(app),
+    })
+  }
+
+  async deleteApp(id: number | string): Promise<void> {
+    await this.request(`/apps/${id}`, {
+      method: 'DELETE',
+    })
+  }
 }
 
 export const api = new ApiClient()
@@ -424,4 +482,8 @@ export type {
   CreateInterviewerPayload,
   UpdateInterviewerPayload,
   InterviewerComment,
+  AppItem,
+  AppsResponse,
+  CreateAppPayload,
+  UpdateAppPayload,
 }
