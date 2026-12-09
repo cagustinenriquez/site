@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type AppItem, type CreateAppPayload } from '@/lib/api'
-import { Trash2, Edit2, Plus } from 'lucide-react'
+import { Trash2, Edit2, Plus, GripVertical } from 'lucide-react'
 import { CyberCity } from '@/components/CyberCity'
 import './blog.css'
 import './admin.css'
@@ -23,6 +23,16 @@ const EMPTY_FORM = {
 
 type TextField = Exclude<keyof typeof EMPTY_FORM, 'summary'>
 
+// `list` with the app `id` moved to `toIndex`
+function moveApp(list: AppItem[], id: AppItem['id'], toIndex: number): AppItem[] {
+  const from = list.findIndex((a) => a.id === id)
+  if (from === -1 || from === toIndex) return list
+  const next = [...list]
+  const [app] = next.splice(from, 1)
+  next.splice(toIndex, 0, app)
+  return next
+}
+
 export function AppAdmin() {
   const queryClient = useQueryClient()
   // ?new=1 (from the "Add App" links) opens the form right away
@@ -37,6 +47,15 @@ export function AppAdmin() {
   })
 
   const apps = data?.apps || []
+
+  // Drag-and-drop ordering: `draft` is the order shown while dragging and until it's saved
+  const [draft, setDraft] = useState<AppItem[] | null>(null)
+  const [draggingId, setDraggingId] = useState<AppItem['id'] | null>(null)
+  // Set while the pointer is down on a row's handle, so only the handle starts a drag
+  const grabbed = useRef(false)
+  // Set by a drop on a row; a drag that ends without one (Escape, released elsewhere) is cancelled
+  const dropped = useRef(false)
+  const rows = draft ?? apps
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['apps'] })
@@ -56,6 +75,41 @@ export function AppAdmin() {
     mutationFn: (id: number | string) => api.deleteApp(id),
     onSuccess: invalidate,
   })
+
+  // Positions become 0, 1, 2... in the new order; only apps whose position changed are saved
+  const reorderMutation = useMutation({
+    mutationFn: (ordered: AppItem[]) =>
+      Promise.all(ordered.map((app, i) => (app.position === i ? null : api.updateApp(app.id, { position: i })))),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['apps'] })
+      setDraft(null)
+    },
+  })
+
+  const saveOrder = (ordered: AppItem[]) => {
+    if (ordered.every((app, i) => app.id === apps[i]?.id && app.position === i)) {
+      setDraft(null)
+      return
+    }
+    setDraft(ordered)
+    reorderMutation.mutate(ordered)
+  }
+
+  const handleDragEnd = () => {
+    grabbed.current = false
+    setDraggingId(null)
+    if (dropped.current && draft) saveOrder(draft)
+    else setDraft(null)
+    dropped.current = false
+  }
+
+  // Keyboard: arrow keys on a handle move that app up or down one place
+  const handleHandleKey = (e: React.KeyboardEvent, index: number) => {
+    const to = e.key === 'ArrowUp' ? index - 1 : e.key === 'ArrowDown' ? index + 1 : -1
+    if (to < 0 || to >= rows.length || reorderMutation.isPending) return
+    e.preventDefault()
+    saveOrder(moveApp(rows, rows[index].id, to))
+  }
 
   const handleEdit = (app: AppItem) => {
     setForm({
@@ -268,6 +322,12 @@ export function AppAdmin() {
           </div>
         )}
 
+        {reorderMutation.isError && (
+          <div className="blog-error">
+            {reorderMutation.error instanceof Error ? reorderMutation.error.message : 'Failed to save the new order'}
+          </div>
+        )}
+
         {isError && <div className="blog-error">{error instanceof Error ? error.message : 'Failed to load apps'}</div>}
 
         {loading ? (
@@ -295,6 +355,7 @@ export function AppAdmin() {
               <table className="admin-table">
                 <thead>
                   <tr>
+                    <th aria-label="Reorder" />
                     <th className="is-center">#</th>
                     <th>Name</th>
                     <th>Tags</th>
@@ -303,9 +364,49 @@ export function AppAdmin() {
                   </tr>
                 </thead>
                 <tbody>
-                  {apps.map((app) => (
-                    <tr key={app.id}>
-                      <td className="is-center admin-num">{app.position}</td>
+                  {rows.map((app, i) => (
+                    <tr
+                      key={app.id}
+                      draggable={!reorderMutation.isPending}
+                      className={draggingId === app.id ? 'is-dragging' : undefined}
+                      onDragStart={(e) => {
+                        if (!grabbed.current) {
+                          e.preventDefault()
+                          return
+                        }
+                        dropped.current = false
+                        e.dataTransfer.effectAllowed = 'move'
+                        e.dataTransfer.setData('text/plain', app.name)
+                        setDraggingId(app.id)
+                        setDraft(rows)
+                      }}
+                      onDragOver={(e) => {
+                        if (draggingId === null) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = 'move'
+                        if (app.id !== draggingId) setDraft(moveApp(rows, draggingId, i))
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        dropped.current = true
+                      }}
+                      onDragEnd={handleDragEnd}
+                    >
+                      <td className="admin-drag-cell">
+                        <button
+                          type="button"
+                          className="admin-drag-handle"
+                          aria-label={`Move ${app.name} (drag, or use the arrow keys)`}
+                          title="Drag to reorder"
+                          disabled={reorderMutation.isPending}
+                          onPointerDown={() => (grabbed.current = true)}
+                          onPointerUp={() => (grabbed.current = false)}
+                          onKeyDown={(e) => handleHandleKey(e, i)}
+                        >
+                          <GripVertical size={16} />
+                        </button>
+                      </td>
+                      <td className="is-center admin-num">{draft ? i : app.position}</td>
                       <td className="is-name">
                         <a href={app.url} target="_blank" rel="noreferrer" className="admin-name-link">
                           {app.name}
