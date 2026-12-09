@@ -58,7 +58,7 @@ function toProject(app: AppItem): Project {
 }
 
 // Apps Agustin has built, managed from /admin/apps. If the API can't be reached, the
-// list bundled with the site (src/content/profile.ts, also used by m0tz's chat) shows instead.
+// list bundled with the site (src/content/profile.ts) shows instead. m0tz's chat does the same.
 export function Apps() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['apps'],
